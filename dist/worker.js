@@ -5328,9 +5328,9 @@ async function handleShadowsocks({ ws, reader, env, settings, connectFn, meta, p
     } catch {
       continue;
     }
-    const probe = new AeadGcm(subkey);
+    const probe2 = new AeadGcm(subkey);
     try {
-      const lenBytes = await probe.open(firstBlock);
+      const lenBytes = await probe2.open(firstBlock);
       const len = lenBytes[0] << 8 | lenBytes[1];
       if (!len || len > MAX_CHUNK) continue;
       user = candidate;
@@ -7497,6 +7497,172 @@ function serveEmbedded(pathname, { fallback = "index.html" } = {}) {
   return new Response(body, { headers });
 }
 __name(serveEmbedded, "serveEmbedded");
+function hasEmbeddedAssets() {
+  return Boolean(EMBEDDED_ASSETS);
+}
+__name(hasEmbeddedAssets, "hasEmbeddedAssets");
+
+// src/lib/diag.js
+async function probe(name, fn) {
+  const started = Date.now();
+  try {
+    const detail = await fn();
+    return { name, ok: true, ms: Date.now() - started, detail };
+  } catch (err) {
+    return {
+      name,
+      ok: false,
+      ms: Date.now() - started,
+      detail: `${err?.name || "Error"}: ${err?.message || String(err)}`
+    };
+  }
+}
+__name(probe, "probe");
+async function runDiagnostics({ env, assetsBinding, connectFn }) {
+  const checks = [];
+  checks.push({
+    name: "runtime",
+    ok: true,
+    detail: {
+      userAgent: typeof navigator !== "undefined" ? "Cloudflare-Workers" : "workerd",
+      sockets: typeof connectFn === "function" ? "available" : "MISSING (compatibility date too old?)",
+      cryptoSubtle: Boolean(globalThis.crypto?.subtle)
+    }
+  });
+  checks.push(await probe("env.DB binding", async () => {
+    if (!hasDatabase(env)) throw new Error('binding "DB" is missing \u2014 add a D1 database named exactly DB');
+    return { present: true, hasBatch: typeof env.DB.batch === "function" };
+  }));
+  checks.push(await probe("assets", async () => ({
+    assetsBinding: Boolean(assetsBinding),
+    embeddedInWorker: hasEmbeddedAssets()
+  })));
+  checks.push(await probe("raw query (SELECT 1)", async () => {
+    const row = await env.DB.prepare("SELECT 1 AS ok").first();
+    return row;
+  }));
+  checks.push(await probe("ensureSchema", async () => {
+    await ensureSchema(env);
+    return "schema ready";
+  }));
+  checks.push(await probe("tables", async () => {
+    const { results } = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name"
+    ).all();
+    return (results || []).map((r) => r.name);
+  }));
+  checks.push(await probe("settings", async () => {
+    const settings = await getSettings(env);
+    return { keys: Object.keys(settings || {}).length, ws_path: settings?.ws_path };
+  }));
+  checks.push(await probe("admin accounts", async () => ({ count: await countAdmins(env) })));
+  return {
+    ok: checks.every((c) => c.ok),
+    version: "1.0.0",
+    now: Math.floor(Date.now() / 1e3),
+    checks
+  };
+}
+__name(runDiagnostics, "runDiagnostics");
+
+// src/ui/crash.js
+function escapeHtml2(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+__name(escapeHtml2, "escapeHtml");
+function shortStack(error, limit = 6) {
+  const stack = String(error?.stack || "");
+  if (!stack) return "";
+  return stack.split("\n").slice(1, limit + 1).map((line) => line.trim()).filter(Boolean).join("\n");
+}
+__name(shortStack, "shortStack");
+var HINTS = [
+  "\u0627\u06AF\u0631 \u062A\u0627\u0632\u0647 \u062F\u06CC\u067E\u0644\u0648\u06CC \u06A9\u0631\u062F\u0647\u200C\u0627\u06CC\u062F \u0648 \u0647\u0646\u0648\u0632 \u0627\u062F\u0645\u06CC\u0646 \u0646\u0633\u0627\u062E\u062A\u0647\u200C\u0627\u06CC\u062F: \u0627\u06CC\u0646 \u0635\u0641\u062D\u0647 \u062E\u0648\u062F\u0634 \u0645\u0634\u06A9\u0644 \u0648\u0627\u0642\u0639\u06CC \u0631\u0627 \u067E\u0627\u06CC\u06CC\u0646 \u0646\u0634\u0627\u0646 \u0645\u06CC\u200C\u062F\u0647\u062F \u2014 \u0647\u0645\u0627\u0646 \u0645\u062A\u0646 \u0631\u0627 \u0628\u0631\u0627\u06CC \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC \u0628\u0641\u0631\u0633\u062A\u06CC\u062F.",
+  "\u0645\u0647\u0645\u200C\u062A\u0631\u06CC\u0646 \u062D\u062F\u0633: binding \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 \u062F\u0631\u0633\u062A \u0646\u06CC\u0633\u062A. \u062F\u0631 \u062F\u0627\u0634\u0628\u0648\u0631\u062F Cloudflare \u2192 Workers & Pages \u2192 Worker \u0634\u0645\u0627 \u2192 Settings \u2192 Bindings \u0628\u0627\u06CC\u062F \u06CC\u06A9 D1 \u0628\u0627 \u0646\u0627\u0645 \u0645\u062A\u063A\u06CC\u0631 \u062F\u0642\u06CC\u0642\u0627\u064B DB \u0648\u062C\u0648\u062F \u062F\u0627\u0634\u062A\u0647 \u0628\u0627\u0634\u062F.",
+  "\u062D\u062F\u0633 \u062F\u0648\u0645: \u0646\u0633\u062E\u0647\u200C\u06CC \u06A9\u062F \u0642\u062F\u06CC\u0645\u06CC \u0627\u0633\u062A. \u062F\u0648\u0628\u0627\u0631\u0647 \u062F\u06CC\u067E\u0644\u0648\u06CC \u06A9\u0646\u06CC\u062F (npm run deploy \u06CC\u0627 \u062F\u06A9\u0645\u0647 Deploy) \u062A\u0627 \u0622\u062E\u0631\u06CC\u0646 \u0646\u0633\u062E\u0647 \u0631\u0648\u06CC Worker \u0628\u0646\u0634\u06CC\u0646\u062F.",
+  "\u062D\u062F\u0633 \u0633\u0648\u0645: \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 \u067E\u0627\u06A9/\u062D\u0630\u0641 \u0634\u062F\u0647 \u0627\u0633\u062A. \u06CC\u06A9 \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 D1 \u0628\u0627 \u0646\u0627\u0645 vpn_panel \u0628\u0633\u0627\u0632\u06CC\u062F \u0648 \u0628\u0647 Worker \u0648\u0635\u0644 \u06A9\u0646\u06CC\u062F\u061B \u062C\u062F\u0648\u0644\u200C\u0647\u0627 \u062E\u0648\u062F\u06A9\u0627\u0631 \u0633\u0627\u062E\u062A\u0647 \u0645\u06CC\u200C\u0634\u0648\u0646\u062F."
+];
+function crashPage({ error, path, database, assets, verbose = true }) {
+  const message = String(error?.message || error || "unknown error");
+  const name = String(error?.name || "Error");
+  const stack = verbose ? shortStack(error) : "";
+  const rows = [
+    ["\u0645\u0633\u06CC\u0631 \u062F\u0631\u062E\u0648\u0627\u0633\u062A", path || "/"],
+    ["\u0646\u0648\u0639 \u062E\u0637\u0627", name],
+    ["\u067E\u06CC\u0627\u0645", message],
+    ["\u0627\u062A\u0635\u0627\u0644 \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 (DB)", database ? "\u2705 \u0648\u0635\u0644 \u0627\u0633\u062A" : "\u274C \u0648\u0635\u0644 \u0646\u06CC\u0633\u062A"],
+    ["\u0641\u0627\u06CC\u0644\u200C\u0647\u0627\u06CC \u0627\u0633\u062A\u0627\u062A\u06CC\u06A9 (ASSETS)", assets ? "\u2705 \u0647\u0633\u062A" : "\u2014 (\u0646\u0633\u062E\u0647\u200C\u06CC \u062A\u06A9\u200C\u0641\u0627\u06CC\u0644\u06CC)"]
+  ];
+  return `<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>\u062E\u0637\u0627\u06CC \u0627\u062C\u0631\u0627\u06CC Worker</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#0b1020;color:#e6e9f5;line-height:1.9}
+  .wrap{max-width:820px;margin:0 auto;padding:28px 20px 64px}
+  .card{background:#131a2f;border:1px solid #24304f;border-radius:16px;padding:22px;margin-bottom:18px}
+  h1{font-size:22px;margin:0 0 6px}
+  .sub{color:#93a0c0;font-size:14px;margin:0}
+  .badge{display:inline-block;background:#3a1220;color:#ff9db1;border:1px solid #6b2233;border-radius:999px;padding:2px 12px;font-size:13px;margin-bottom:14px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:right;padding:8px 6px;border-bottom:1px solid #202b45;vertical-align:top}
+  th{color:#93a0c0;font-weight:600;width:42%}
+  code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;direction:ltr;text-align:left}
+  pre{background:#0a0f1e;border:1px solid #1e2a45;border-radius:10px;padding:12px;overflow:auto;font-size:12.5px;line-height:1.6}
+  ol{padding-inline-start:20px;margin:8px 0 0}
+  li{margin-bottom:8px;font-size:14.5px}
+  a{color:#7aa2ff}
+  .muted{color:#7c89a8;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="badge">Error 1101 \xB7 Worker threw exception</div>
+    <h1>\u06CC\u06A9 \u062E\u0637\u0627\u06CC \u067E\u06CC\u0634\u200C\u0628\u06CC\u0646\u06CC\u200C\u0646\u0634\u062F\u0647 \u0631\u062E \u062F\u0627\u062F</h1>
+    <p class="sub">\u0627\u06CC\u0646 \u0635\u0641\u062D\u0647 \u0631\u0627 \u062E\u0648\u062F\u0650 \u067E\u0646\u0644 \u0633\u0627\u062E\u062A\u0647 \u062A\u0627 \u0628\u0647\u200C\u062C\u0627\u06CC \u067E\u06CC\u0627\u0645 \u0645\u0628\u0647\u0645 \u06A9\u0644\u0648\u062F\u0641\u0644\u0631\u060C \u0639\u0644\u062A \u0648\u0627\u0642\u0639\u06CC \u0631\u0627 \u0628\u0628\u06CC\u0646\u06CC\u062F.</p>
+  </div>
+
+  <div class="card">
+    <table>
+      ${rows.map(([k, v]) => `<tr><th>${escapeHtml2(k)}</th><td><code>${escapeHtml2(v)}</code></td></tr>`).join("")}
+    </table>
+    ${stack ? `<p class="muted" style="margin:14px 0 6px">\u0645\u0633\u06CC\u0631 \u062E\u0637\u0627 (stack):</p><pre>${escapeHtml2(stack)}</pre>` : ""}
+  </div>
+
+  <div class="card">
+    <h1 style="font-size:17px">\u0686\u0647 \u06A9\u0627\u0631 \u06A9\u0646\u0645\u061F</h1>
+    <ol>${HINTS.map((h) => `<li>${escapeHtml2(h)}</li>`).join("")}</ol>
+    <p class="muted">\u0628\u0631\u0627\u06CC \u0644\u0627\u06AF \u06A9\u0627\u0645\u0644: \u062F\u0627\u0634\u0628\u0648\u0631\u062F Cloudflare \u2192 Workers &amp; Pages \u2192 Worker \u0634\u0645\u0627 \u2192 <b>Logs</b> \u2192 Live\u060C \u0628\u0639\u062F \u0635\u0641\u062D\u0647 \u0631\u0627 \u0631\u0641\u0631\u0634 \u06A9\u0646\u06CC\u062F. \u06CC\u0627 \u062F\u0631 \u062A\u0631\u0645\u06CC\u0646\u0627\u0644: <code>npx wrangler tail</code></p>
+  </div>
+</div>
+</body>
+</html>`;
+}
+__name(crashPage, "crashPage");
+var CRASH_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex"
+};
 
 // src/ui/account.js
 function jalali(unixSeconds) {
@@ -7629,7 +7795,19 @@ var HTML_HEADERS = {
   "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
 };
 async function serveAsset(env, request, { fallback = "index.html" } = {}) {
-  if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
+  const hasBinding = Boolean(env.ASSETS) && typeof env.ASSETS.fetch === "function";
+  try {
+    return await serveAssetFrom(env, request, { fallback, hasBinding });
+  } catch (err) {
+    console.error("asset layer failed", err?.message || err);
+    const embedded = serveEmbedded(new URL(request.url).pathname, { fallback });
+    if (embedded) return embedded;
+    return new Response(setupPage({ reason: "assets" }), { headers: HTML_HEADERS });
+  }
+}
+__name(serveAsset, "serveAsset");
+async function serveAssetFrom(env, request, { fallback, hasBinding }) {
+  if (!hasBinding) {
     const embedded = serveEmbedded(new URL(request.url).pathname, { fallback });
     if (embedded) return embedded;
     return new Response(setupPage({ reason: "assets" }), { headers: HTML_HEADERS });
@@ -7642,95 +7820,32 @@ async function serveAsset(env, request, { fallback = "index.html" } = {}) {
   }
   return response;
 }
-__name(serveAsset, "serveAsset");
+__name(serveAssetFrom, "serveAssetFrom");
 var index_default = {
+  /**
+   * Nothing may escape this handler: an escaping exception is what Cloudflare
+   * turns into the opaque `Error 1101 — Worker threw exception`. Instead we log
+   * it and render a page that names the real failure.
+   */
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    const path = url.pathname;
-    if (path === "/health" || path === "/api/health") {
-      return json({
-        ok: true,
-        version: VERSION,
-        database: hasDatabase(env),
-        now: Math.floor(Date.now() / 1e3)
-      });
-    }
-    if (!hasDatabase(env)) {
-      if (path.startsWith("/api/")) return json({ ok: false, error: "database_not_configured" }, { status: 503 });
-      return new Response(setupPage({ reason: "database" }), { status: 503, headers: HTML_HEADERS });
-    }
+    let path = "/";
     try {
-      await ensureSchema(env);
+      path = new URL(request.url).pathname;
+      return await handleRequest(request, env, ctx);
     } catch (err) {
-      console.error("schema bootstrap failed", err?.stack || err?.message);
-      if (path.startsWith("/api/")) return json({ ok: false, error: "database_unavailable" }, { status: 503 });
-      return new Response(setupPage({ reason: "error", message: String(err?.message || err) }), {
-        status: 500,
-        headers: HTML_HEADERS
-      });
+      console.error(`unhandled error on ${path}`, err?.stack || err?.message || err);
+      const verbose = await countAdmins(env).then((n) => n === 0).catch(() => true);
+      return new Response(
+        crashPage({
+          error: err,
+          path,
+          database: hasDatabase(env),
+          assets: Boolean(env?.ASSETS),
+          verbose
+        }),
+        { status: 500, headers: CRASH_HEADERS }
+      );
     }
-    let settings;
-    try {
-      settings = await getSettings(env);
-    } catch (err) {
-      console.error("settings load failed", err?.message);
-      settings = { ws_path: "/ws", protocols: "vless,trojan,ss" };
-    }
-    if (parseProxyPath(path, settings.ws_path)) {
-      return handleProxyRequest({ request, env, ctx, settings, connectFn: connect, url });
-    }
-    if (path.startsWith("/api/")) {
-      return handleApi(request, env, ctx, settings);
-    }
-    if (path.startsWith("/sub/")) {
-      const token = path.slice(5).split("/")[0];
-      if (!token) return new Response("not found", { status: 404 });
-      return handleSubscription(request, env, { token, url });
-    }
-    if (path.startsWith("/s/")) {
-      const token = path.slice(3).split("/")[0];
-      const user = token ? await getUserBySubToken(env, token) : null;
-      if (!user) {
-        return new Response(notFoundPage(), { status: 404, headers: HTML_HEADERS });
-      }
-      const headers = new Headers(HTML_HEADERS);
-      headers.set("cache-control", "no-store");
-      headers.set("x-robots-tag", "noindex");
-      return new Response(renderAccountPage({ user, settings, url }), { headers });
-    }
-    if (path.startsWith("/qr/")) {
-      const res = await apiQr({ request, env, settings, params: {} });
-      if (res instanceof Response) {
-        const headers = new Headers(res.headers);
-        headers.set("cache-control", "no-store");
-        headers.set("x-robots-tag", "noindex");
-        return new Response(res.body, { status: res.status, headers });
-      }
-      return res;
-    }
-    if (path === "/" || path === "") {
-      const fresh = await isFreshInstall(env);
-      if (fresh) return Response.redirect(`${url.origin}/panel`, 302);
-      if (!Number(settings.landing_enabled)) {
-        return Response.redirect(`${url.origin}/panel`, 302);
-      }
-      return serveAsset(env, request, { fallback: "index.html" });
-    }
-    if (path === "/panel" || path === "/panel/" || path === "/dashboard") {
-      const req = new Request(`${url.origin}/panel.html`, request);
-      const res = await serveAsset(env, req, { fallback: "panel.html" });
-      const headers = new Headers(res.headers);
-      headers.set("cache-control", "no-store");
-      for (const [key, value] of Object.entries(HTML_HEADERS)) {
-        if (!headers.has(key)) headers.set(key, value);
-      }
-      return new Response(res.body, { status: res.status, headers });
-    }
-    const asset = await serveAsset(env, request, { fallback: "index.html" });
-    if (asset.status === 404) {
-      return new Response(notFoundPage(), { status: 404, headers: HTML_HEADERS });
-    }
-    return asset;
   },
   /** Cron trigger: keeps the database tidy and resets monthly quotas. */
   async scheduled(event, env, ctx) {
@@ -7748,6 +7863,125 @@ var index_default = {
     );
   }
 };
+async function handleRequest(request, env, ctx) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (path === "/health" || path === "/api/health") {
+    return json({
+      ok: true,
+      version: VERSION,
+      database: hasDatabase(env),
+      now: Math.floor(Date.now() / 1e3)
+    });
+  }
+  if (path === "/__diag") {
+    return handleDiag(env, url);
+  }
+  if (path === "/__boom") {
+    if (!await diagAllowed(env, url)) return diagDenied();
+    throw new Error("\u0627\u06CC\u0646 \u06CC\u06A9 \u062E\u0637\u0627\u06CC \u0622\u0632\u0645\u0627\u06CC\u0634\u06CC \u0627\u0633\u062A (/__boom) \u2014 \u067E\u0633 \u0635\u0641\u062D\u0647\u200C\u06CC \u062E\u0637\u0627 \u062F\u0631\u0633\u062A \u06A9\u0627\u0631 \u0645\u06CC\u200C\u06A9\u0646\u062F.");
+  }
+  if (!hasDatabase(env)) {
+    if (path.startsWith("/api/")) return json({ ok: false, error: "database_not_configured" }, { status: 503 });
+    return new Response(setupPage({ reason: "database" }), { status: 503, headers: HTML_HEADERS });
+  }
+  try {
+    await ensureSchema(env);
+  } catch (err) {
+    console.error("schema bootstrap failed", err?.stack || err?.message);
+    if (path.startsWith("/api/")) return json({ ok: false, error: "database_unavailable" }, { status: 503 });
+    return new Response(setupPage({ reason: "error", message: String(err?.message || err) }), {
+      status: 500,
+      headers: HTML_HEADERS
+    });
+  }
+  let settings;
+  try {
+    settings = await getSettings(env);
+  } catch (err) {
+    console.error("settings load failed", err?.message);
+    settings = { ws_path: "/ws", protocols: "vless,trojan,ss" };
+  }
+  if (parseProxyPath(path, settings.ws_path)) {
+    return handleProxyRequest({ request, env, ctx, settings, connectFn: connect, url });
+  }
+  if (path.startsWith("/api/")) {
+    return handleApi(request, env, ctx, settings);
+  }
+  if (path.startsWith("/sub/")) {
+    const token = path.slice(5).split("/")[0];
+    if (!token) return new Response("not found", { status: 404 });
+    return handleSubscription(request, env, { token, url });
+  }
+  if (path.startsWith("/s/")) {
+    const token = path.slice(3).split("/")[0];
+    const user = token ? await getUserBySubToken(env, token) : null;
+    if (!user) {
+      return new Response(notFoundPage(), { status: 404, headers: HTML_HEADERS });
+    }
+    const headers = new Headers(HTML_HEADERS);
+    headers.set("cache-control", "no-store");
+    headers.set("x-robots-tag", "noindex");
+    return new Response(renderAccountPage({ user, settings, url }), { headers });
+  }
+  if (path.startsWith("/qr/")) {
+    const res = await apiQr({ request, env, settings, params: {} });
+    if (res instanceof Response) {
+      const headers = new Headers(res.headers);
+      headers.set("cache-control", "no-store");
+      headers.set("x-robots-tag", "noindex");
+      return new Response(res.body, { status: res.status, headers });
+    }
+    return res;
+  }
+  if (path === "/" || path === "") {
+    const fresh = await isFreshInstall(env);
+    if (fresh) return Response.redirect(`${url.origin}/panel`, 302);
+    if (!Number(settings.landing_enabled)) {
+      return Response.redirect(`${url.origin}/panel`, 302);
+    }
+    return serveAsset(env, request, { fallback: "index.html" });
+  }
+  if (path === "/panel" || path === "/panel/" || path === "/dashboard") {
+    const req = new Request(`${url.origin}/panel.html`, request);
+    const res = await serveAsset(env, req, { fallback: "panel.html" });
+    const headers = new Headers(res.headers);
+    headers.set("cache-control", "no-store");
+    for (const [key, value] of Object.entries(HTML_HEADERS)) {
+      if (!headers.has(key)) headers.set(key, value);
+    }
+    return new Response(res.body, { status: res.status, headers });
+  }
+  const asset = await serveAsset(env, request, { fallback: "index.html" });
+  if (asset.status === 404) {
+    return new Response(notFoundPage(), { status: 404, headers: HTML_HEADERS });
+  }
+  return asset;
+}
+__name(handleRequest, "handleRequest");
+async function diagAllowed(env, url) {
+  const expected = env?.DIAG_TOKEN;
+  if (expected) return url.searchParams.get("token") === expected;
+  return await countAdmins(env).catch(() => 0) === 0;
+}
+__name(diagAllowed, "diagAllowed");
+function diagDenied() {
+  return json(
+    {
+      ok: false,
+      error: "diag_disabled",
+      hint: "\u0627\u06CC\u0646 \u0635\u0641\u062D\u0647 \u0641\u0642\u0637 \u0642\u0628\u0644 \u0627\u0632 \u0633\u0627\u062E\u062A \u0627\u062F\u0645\u06CC\u0646 \u0628\u0627\u0632 \u0627\u0633\u062A. \u0628\u0631\u0627\u06CC \u062F\u0633\u062A\u0631\u0633\u06CC \u0628\u0639\u062F \u0627\u0632 \u0622\u0646\u060C \u0645\u062A\u063A\u06CC\u0631 DIAG_TOKEN \u0631\u0627 \u0633\u062A \u06A9\u0646\u06CC\u062F \u0648 ?token=... \u0631\u0627 \u0627\u0636\u0627\u0641\u0647 \u06A9\u0646\u06CC\u062F."
+    },
+    { status: 403 }
+  );
+}
+__name(diagDenied, "diagDenied");
+async function handleDiag(env, url) {
+  if (!await diagAllowed(env, url)) return diagDenied();
+  const report = await runDiagnostics({ env, assetsBinding: Boolean(env?.ASSETS), connectFn: connect });
+  return json(report, { status: report.ok ? 200 : 500 });
+}
+__name(handleDiag, "handleDiag");
 var freshInstallCache = { value: false, at: 0 };
 async function isFreshInstall(env) {
   if (Date.now() - freshInstallCache.at < 3e4) return freshInstallCache.value;

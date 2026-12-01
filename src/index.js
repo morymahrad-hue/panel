@@ -18,6 +18,8 @@ import { apiQr } from './api/users.js';
 import { json } from './lib/utils.js';
 import { setupPage } from './ui/setup.js';
 import { serveEmbedded } from './lib/static.js';
+import { runDiagnostics } from './lib/diag.js';
+import { CRASH_HEADERS, crashPage } from './ui/crash.js';
 import { renderAccountPage } from './ui/account.js';
 
 const VERSION = '1.0.0';
@@ -35,7 +37,20 @@ const HTML_HEADERS = {
 };
 
 async function serveAsset(env, request, { fallback = 'index.html' } = {}) {
-  if (!env.ASSETS || typeof env.ASSETS.fetch !== 'function') {
+  const hasBinding = Boolean(env.ASSETS) && typeof env.ASSETS.fetch === 'function';
+  try {
+    return await serveAssetFrom(env, request, { fallback, hasBinding });
+  } catch (err) {
+    // A broken assets layer must never take the whole panel down.
+    console.error('asset layer failed', err?.message || err);
+    const embedded = serveEmbedded(new URL(request.url).pathname, { fallback });
+    if (embedded) return embedded;
+    return new Response(setupPage({ reason: 'assets' }), { headers: HTML_HEADERS });
+  }
+}
+
+async function serveAssetFrom(env, request, { fallback, hasBinding }) {
+  if (!hasBinding) {
     // Single-file build (pasted from the dashboard): the UI is inside the Worker.
     const embedded = serveEmbedded(new URL(request.url).pathname, { fallback });
     if (embedded) return embedded;
@@ -51,7 +66,52 @@ async function serveAsset(env, request, { fallback = 'index.html' } = {}) {
 }
 
 export default {
+  /**
+   * Nothing may escape this handler: an escaping exception is what Cloudflare
+   * turns into the opaque `Error 1101 — Worker threw exception`. Instead we log
+   * it and render a page that names the real failure.
+   */
   async fetch(request, env, ctx) {
+    let path = '/';
+    try {
+      path = new URL(request.url).pathname;
+      return await handleRequest(request, env, ctx);
+    } catch (err) {
+      console.error(`unhandled error on ${path}`, err?.stack || err?.message || err);
+      const verbose = await countAdmins(env)
+        .then((n) => n === 0)
+        .catch(() => true);
+      return new Response(
+        crashPage({
+          error: err,
+          path,
+          database: hasDatabase(env),
+          assets: Boolean(env?.ASSETS),
+          verbose,
+        }),
+        { status: 500, headers: CRASH_HEADERS },
+      );
+    }
+  },
+
+  /** Cron trigger: keeps the database tidy and resets monthly quotas. */
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(
+      (async () => {
+        try {
+          await ensureSchema(env);
+          await cleanup(env);
+          const reset = await monthlyReset(env);
+          if (reset.reset) console.log('monthly traffic reset done');
+        } catch (err) {
+          console.error('scheduled task failed', err?.message);
+        }
+      })(),
+    );
+  },
+};
+
+async function handleRequest(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -63,6 +123,16 @@ export default {
         database: hasDatabase(env),
         now: Math.floor(Date.now() / 1000),
       });
+    }
+
+    /* ------------------------ diagnostics ------------------------ */
+    if (path === '/__diag') {
+      return handleDiag(env, url);
+    }
+    if (path === '/__boom') {
+      // Used to prove the crash page works: it throws on purpose.
+      if (!(await diagAllowed(env, url))) return diagDenied();
+      throw new Error('این یک خطای آزمایشی است (/__boom) — پس صفحه‌ی خطا درست کار می‌کند.');
     }
 
     /* ----------------------- database check ---------------------- */
@@ -160,24 +230,35 @@ export default {
       return new Response(notFoundPage(), { status: 404, headers: HTML_HEADERS });
     }
     return asset;
-  },
+}
 
-  /** Cron trigger: keeps the database tidy and resets monthly quotas. */
-  async scheduled(event, env, ctx) {
-    ctx.waitUntil(
-      (async () => {
-        try {
-          await ensureSchema(env);
-          await cleanup(env);
-          const reset = await monthlyReset(env);
-          if (reset.reset) console.log('monthly traffic reset done');
-        } catch (err) {
-          console.error('scheduled task failed', err?.message);
-        }
-      })(),
-    );
-  },
-};
+/**
+ * Diagnostic routes are open while the panel has no administrator (exactly the
+ * moment a new installer needs them) and afterwards only with `?token=<DIAG_TOKEN>`.
+ */
+async function diagAllowed(env, url) {
+  const expected = env?.DIAG_TOKEN;
+  if (expected) return url.searchParams.get('token') === expected;
+  return (await countAdmins(env).catch(() => 0)) === 0;
+}
+
+function diagDenied() {
+  return json(
+    {
+      ok: false,
+      error: 'diag_disabled',
+      hint: 'این صفحه فقط قبل از ساخت ادمین باز است. برای دسترسی بعد از آن، متغیر DIAG_TOKEN را ست کنید و ?token=... را اضافه کنید.',
+    },
+    { status: 403 },
+  );
+}
+
+/** `/__diag` — must work even when the database binding is missing. */
+async function handleDiag(env, url) {
+  if (!(await diagAllowed(env, url))) return diagDenied();
+  const report = await runDiagnostics({ env, assetsBinding: Boolean(env?.ASSETS), connectFn: connect });
+  return json(report, { status: report.ok ? 200 : 500 });
+}
 
 let freshInstallCache = { value: false, at: 0 };
 
