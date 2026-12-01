@@ -23,6 +23,8 @@ import { CRASH_HEADERS, crashPage } from './ui/crash.js';
 import { renderAccountPage } from './ui/account.js';
 
 const VERSION = '1.0.0';
+/** Replaced with the real build id by scripts/build-standalone.mjs. */
+const BUILD_ID = 'dev';
 
 /** Security headers applied to every HTML response. */
 const HTML_HEADERS = {
@@ -120,6 +122,7 @@ async function handleRequest(request, env, ctx) {
       return json({
         ok: true,
         version: VERSION,
+        build: BUILD_ID,
         database: hasDatabase(env),
         now: Math.floor(Date.now() / 1000),
       });
