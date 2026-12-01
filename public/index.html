@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>سرویس امن اتصال</title>
+    <meta name="description" content="پنل و سرور کانفیگ‌های امن روی Cloudflare Workers" />
+    <link rel="stylesheet" href="/assets/style.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236d8cff'/%3E%3Cpath d='M20 34l8 8 16-18' stroke='white' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <style>
+      .hero {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 70px 22px 30px;
+        text-align: center;
+      }
+      .hero h1 {
+        font-size: clamp(1.8rem, 4vw, 2.7rem);
+        margin-bottom: 14px;
+        background: linear-gradient(135deg, #fff, #9db1ff);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      [data-theme="light"] .hero h1 {
+        background: linear-gradient(135deg, #1b2a5e, #6d8cff);
+        -webkit-background-clip: text;
+        background-clip: text;
+      }
+      .hero p.lead {
+        color: var(--muted);
+        max-width: 620px;
+        margin: 0 auto 26px;
+        font-size: 1rem;
+      }
+      .features {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 14px;
+        max-width: 980px;
+        margin: 30px auto 60px;
+        padding: 0 22px;
+      }
+      .feature {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 18px;
+      }
+      .feature .ico {
+        font-size: 1.4rem;
+        margin-bottom: 8px;
+      }
+      .feature b {
+        display: block;
+        margin-bottom: 6px;
+      }
+      .feature span {
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        border: 1px solid var(--border-strong);
+        background: var(--accent-soft);
+        font-size: 0.78rem;
+        margin-bottom: 18px;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #2fbf87;
+        box-shadow: 0 0 0 4px rgba(47, 191, 135, 0.16);
+      }
+      .cta {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+      footer {
+        text-align: center;
+        color: var(--muted-2);
+        font-size: 0.75rem;
+        padding: 20px;
+        border-top: 1px solid var(--border);
+        max-width: 980px;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <section class="hero">
+      <div class="status-pill"><span class="dot"></span><span id="status-text">در حال بررسی وضعیت…</span></div>
+      <h1 id="hero-title">اتصال امن، سریع و بدون سرور</h1>
+      <p class="lead" id="hero-desc">
+        کانفیگ‌های VLESS، Trojan و Shadowsocks روی شبکه Cloudflare — با پنل مدیریت کامل،
+        محدودیت حجم، تاریخ انقضا و لینک اشتراک خودکار.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="/panel">ورود به پنل مدیریت</a>
+        <a class="btn" href="/health" target="_blank" rel="noopener">وضعیت سرویس</a>
+      </div>
+    </section>
+
+    <div class="features">
+      <div class="feature">
+        <div class="ico">⚡</div>
+        <b>بدون نیاز به سرور</b>
+        <span>روی Cloudflare Workers اجرا می‌شود؛ نصب، نگهداری و آی‌پی سرور لازم نیست.</span>
+      </div>
+      <div class="feature">
+        <div class="ico">🧩</div>
+        <b>سه پروتکل در یک دامنه</b>
+        <span>VLESS، Trojan و Shadowsocks همگی روی یک مسیر WebSocket با تشخیص خودکار.</span>
+      </div>
+      <div class="feature">
+        <div class="ico">📊</div>
+        <b>مدیریت کامل کاربران</b>
+        <span>حجم، انقضا، اتصال همزمان، شمارش ترافیک و لاگ اتصال‌ها.</span>
+      </div>
+      <div class="feature">
+        <div class="ico">🔗</div>
+        <b>لینک اشتراک هوشمند</b>
+        <span>Base64، Clash و sing-box با هدرهای استاندارد Subscription-Userinfo.</span>
+      </div>
+    </div>
+
+    <footer>
+      <span id="foot-note">Powered by Cloudflare Workers · D1 · KV</span>
+    </footer>
+
+    <script>
+      (async () => {
+        try {
+          const res = await fetch('/api/public/info');
+          const data = await res.json();
+          if (data.ok) {
+            document.title = data.title || document.title;
+            if (data.title) document.getElementById('hero-title').textContent = data.title;
+            if (data.description) document.getElementById('hero-desc').textContent = data.description;
+            document.getElementById('status-text').textContent = data.maintenance
+              ? 'سرویس در حال تعمیرات است'
+              : `سرویس فعال است · ${data.users ?? 0} کاربر`;
+            if (data.landing_message) {
+              const p = document.createElement('p');
+              p.className = 'lead';
+              p.textContent = data.landing_message;
+              document.querySelector('.hero').insertBefore(p, document.querySelector('.cta'));
+            }
+            if (data.maintenance) {
+              document.querySelector('.dot').style.background = '#f0b429';
+            }
+          }
+        } catch (e) {
+          document.getElementById('status-text').textContent = 'اتصال به سرویس برقرار نشد';
+        }
+      })();
+    </script>
+  </body>
+</html>
