@@ -7,4 +7,5 @@ node_modules/
 coverage/
 dist/*
 !dist/worker.js
+!dist/probe.js
 test-results/
