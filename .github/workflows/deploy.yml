@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  issues: write
+
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
@@ -75,21 +79,55 @@ jobs:
         name: Smoke test the live Worker
         env:
           URL: ${{ steps.publish.outputs.deployment-url }}
+          COMMAND: ${{ steps.publish.outputs.command-output }}
         run: |
+          set +e
+          OUT=smoke.md
           {
-            echo "## 🔎 Live check"
+            echo "## 🚀 Deploy + smoke test"
             echo ""
-            echo "URL: \`$URL\`"
+            echo "زمان: $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo "**Deployment URL:** \`${URL:-unknown}\`"
+            echo ""
+          } > "$OUT"
 
           for path in /health /__diag /panel /; do
-            code=$(curl -sS -m 25 -o /tmp/body -w '%{http_code}' "$URL$path" || echo "000")
-            echo "### $path → HTTP $code" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            head -c 1200 /tmp/body >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-            echo '' >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            code=$(curl -sS -m 25 -o /tmp/body -w '%{http_code}' "${URL}${path}" 2>/dev/null || echo "000")
+            {
+              echo "### \`$path\` → HTTP $code"
+              echo '```'
+              head -c 900 /tmp/body 2>/dev/null
+              echo ''
+              echo '```'
+              echo ''
+            } >> "$OUT"
             echo "---- $path -> $code ----"
-            head -c 1200 /tmp/body; echo
+            head -c 900 /tmp/body; echo
           done
+
+          {
+            echo ""
+            echo "<details><summary>wrangler output</summary>"
+            echo ""
+            echo '```'
+            echo "$COMMAND" | tail -40
+            echo '```'
+            echo "</details>"
+          } >> "$OUT"
+
+          cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
+
+      - if: steps.cfg.outputs.ready == 'true'
+        name: Publish the deploy report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set +e
+          NUMBER=$(gh issue list --repo "$REPO" --state open --search "live check in:title" --json number -q '.[0].number')
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --repo "$REPO" --body-file smoke.md
+          else
+            gh issue create --repo "$REPO" --title "🔎 live check" --body-file smoke.md
+          fi
