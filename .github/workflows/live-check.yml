@@ -1,11 +1,8 @@
 name: Live check
 
-# Asks the deployed Worker what it actually answers in production and publishes
-# the result as an issue, so the state of a deployment can be inspected without
-# opening the dashboard or a terminal.
-#
-# Set the URL once (optional): Settings -> Variables -> Actions -> New variable
-#   WORKER_URL = https://cf-vpn-panel.<your-subdomain>.workers.dev
+# Asks Cloudflare what is actually deployed in the account and what those
+# Workers answer, then publishes the result as an issue — no dashboard, no
+# terminal, no assumptions about the hostname.
 
 on:
   push:
@@ -20,32 +17,82 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Query the live Worker
+      - name: Inspect the account and the live Workers
         env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_URL: ${{ vars.WORKER_URL }}
         run: |
           set +e
-          URL="${WORKER_URL:-https://cf-vpn-panel.mahfoon64.workers.dev}"
           OUT=report.md
-          {
-            echo "## 🔎 بررسی زنده‌ی Worker"
-            echo ""
-            echo "زمان: $(date -u '+%Y-%m-%d %H:%M UTC')"
-            echo ""
-            echo "آدرس: \`$URL\`"
-          } > "$OUT"
+          echo "## 🔎 بررسی زنده" > "$OUT"
+          echo "" >> "$OUT"
+          echo "زمان: $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$OUT"
 
-          for p in /health /__diag /panel /; do
-            code=$(curl -sS -m 25 -o /tmp/body -w '%{http_code}' "$URL$p" 2>/tmp/err || echo "000")
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
             {
               echo ""
-              echo "### \`$p\` → HTTP $code"
-              echo '```'
-              head -c 1600 /tmp/body 2>/dev/null
-              echo ''
-              head -c 300 /tmp/err 2>/dev/null
-              echo '```'
+              echo "⚠️ سکرت‌های \`CLOUDFLARE_API_TOKEN\` / \`CLOUDFLARE_ACCOUNT_ID\` موجود نیستند."
             } >> "$OUT"
+            exit 0
+          fi
+
+          api() { curl -sS -m 25 -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
+
+          echo "" >> "$OUT"
+          echo "### حساب" >> "$OUT"
+          echo '```' >> "$OUT"
+          api "/accounts/$CF_ACCOUNT" | jq -r '.result | "name: \(.name)\nid: \(.id)"' 2>/dev/null >> "$OUT"
+          echo '```' >> "$OUT"
+
+          SUB=$(api "/accounts/$CF_ACCOUNT/workers/subdomain" | jq -r '.result.subdomain // empty' 2>/dev/null)
+          {
+            echo ""
+            echo "### زیردامنه‌ی Workers"
+            echo '```'
+            echo "subdomain: ${SUB:-(نخوانده شد)}"
+            echo '```'
+          } >> "$OUT"
+
+          {
+            echo ""
+            echo "### Workerهای دیپلوی‌شده"
+            echo '```'
+          } >> "$OUT"
+          api "/accounts/$CF_ACCOUNT/workers/scripts" \
+            | jq -r '.result[]? | "\(.id)   modified: \(.modified_on // "-")"' 2>/dev/null | head -30 >> "$OUT"
+          echo '```' >> "$OUT"
+
+          {
+            echo ""
+            echo "### دیتابیس‌های D1"
+            echo '```'
+          } >> "$OUT"
+          api "/accounts/$CF_ACCOUNT/d1/database" \
+            | jq -r '.result[]? | "\(.name)   \(.uuid)   tables: \(.num_tables // "?")"' 2>/dev/null | head -20 >> "$OUT"
+          echo '```' >> "$OUT"
+
+          echo "" >> "$OUT"
+          echo "### پاسخ Workerها" >> "$OUT"
+
+          TARGETS=""
+          if [ -n "$WORKER_URL" ]; then TARGETS="$WORKER_URL"; fi
+          for name in $(api "/accounts/$CF_ACCOUNT/workers/scripts" | jq -r '.result[]?.id' 2>/dev/null | head -5); do
+            if [ -n "$SUB" ]; then TARGETS="$TARGETS https://$name.$SUB.workers.dev"; fi
+          done
+
+          for base in $TARGETS; do
+            for p in /health /panel /__diag; do
+              code=$(curl -sS -m 20 -o /tmp/b -w '%{http_code}' "$base$p" 2>/dev/null || echo 000)
+              {
+                echo ""
+                echo "#### \`$base$p\` → HTTP $code"
+                echo '```'
+                head -c 700 /tmp/b 2>/dev/null
+                echo ''
+                echo '```'
+              } >> "$OUT"
+            done
           done
 
           cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
