@@ -111,6 +111,20 @@
 دیتابیس D1 به‌صورت خودکار ساخته و وصل می‌شود؛ جدول‌ها در اولین بازدید خودکار ساخته می‌شوند.
 بعد از پایان، `https://<worker>.workers.dev/panel` را باز کنید و حساب مدیر را بسازید.
 
+### راه ۱٫۵ — بدون گیت‌هاب: کپی/پیست (بدون ترمینال)
+
+اگر اتصال گیت‌هاب در Cloudflare منقضی شده (`Your GitHub authorization has expired`)،
+کل Worker در **یک فایل** آماده است: [`dist/worker.js`](https://raw.githubusercontent.com/morymahrad-hue/panel/main/dist/worker.js)
+
+1. فایل بالا را باز کنید → `Ctrl+A` → `Ctrl+C`
+2. داشبورد → **Storage & Databases → D1** → یک دیتابیس با نام `vpn_panel` بسازید
+3. داشبورد → **Workers & Pages → Create → Worker** → **Edit code** → کد نمونه را پاک کنید → `Ctrl+V` → **Deploy**
+4. **Settings → Bindings → Add → D1 database** → variable name دقیقاً `DB` → همان دیتابیس
+5. `https://<worker>.workers.dev/panel` را باز کنید
+
+هیچ `npm` و هیچ اتصال گیت‌هابی لازم نیست. (بعد از تغییر کد: `npm run build:standalone`)
+جزئیات در [DEPLOY.md](DEPLOY.md).
+
 ### راه ۲ — ترمینال (۳ دستور)
 
 ```bash

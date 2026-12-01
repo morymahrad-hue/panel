@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
+import { hasEmbeddedAssets, serveEmbedded } from '../src/lib/static.js';
 import {
   sha224Hex,
   md5,
@@ -424,4 +425,15 @@ test('qr svg renders a square matrix', () => {
   const height = Number(/height="(\d+)"/.exec(svg)[1]);
   assert.equal(width, height);
   assert.match(svg, /<path d="M/);
+});
+
+/* --------------------------- embedded static ----------------------------- */
+
+test('embedded asset fallback is inert in the normal build', () => {
+  // In the git/wrangler build EMBEDDED_ASSETS is null, so the Worker keeps
+  // using the ASSETS binding and this helper must answer null for every path.
+  assert.equal(hasEmbeddedAssets(), false);
+  assert.equal(serveEmbedded('/panel.html'), null);
+  assert.equal(serveEmbedded('/assets/app.js'), null);
+  assert.equal(serveEmbedded('/'), null);
 });
