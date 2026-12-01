@@ -1,0 +1,64 @@
+name: Live check
+
+# Asks the deployed Worker what it actually answers in production and publishes
+# the result as an issue, so the state of a deployment can be inspected without
+# opening the dashboard or a terminal.
+#
+# Set the URL once (optional): Settings -> Variables -> Actions -> New variable
+#   WORKER_URL = https://cf-vpn-panel.<your-subdomain>.workers.dev
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query the live Worker
+        env:
+          WORKER_URL: ${{ vars.WORKER_URL }}
+        run: |
+          set +e
+          URL="${WORKER_URL:-https://cf-vpn-panel.mahfoon64.workers.dev}"
+          OUT=report.md
+          {
+            echo "## 🔎 بررسی زنده‌ی Worker"
+            echo ""
+            echo "زمان: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "آدرس: \`$URL\`"
+          } > "$OUT"
+
+          for p in /health /__diag /panel /; do
+            code=$(curl -sS -m 25 -o /tmp/body -w '%{http_code}' "$URL$p" 2>/tmp/err || echo "000")
+            {
+              echo ""
+              echo "### \`$p\` → HTTP $code"
+              echo '```'
+              head -c 1600 /tmp/body 2>/dev/null
+              echo ''
+              head -c 300 /tmp/err 2>/dev/null
+              echo '```'
+            } >> "$OUT"
+          done
+
+          cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set +e
+          NUMBER=$(gh issue list --repo "$REPO" --state open --search "live check in:title" --json number -q '.[0].number' 2>/dev/null)
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --repo "$REPO" --body-file report.md
+          else
+            gh issue create --repo "$REPO" --title "🔎 live check" --body-file report.md
+          fi
