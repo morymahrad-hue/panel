@@ -40,6 +40,12 @@ jobs:
               echo ""
               echo "Settings → Secrets and variables → Actions → New repository secret"
             } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::deploy skipped — CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set"
+            # A manual "Run workflow" is an explicit request to deploy: say loudly that nothing happened.
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Deploy skipped — add the two repository secrets first (Settings → Secrets and variables → Actions)."
+              exit 1
+            fi
           fi
 
       - if: steps.cfg.outputs.ready == 'true'
