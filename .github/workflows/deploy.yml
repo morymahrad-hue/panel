@@ -63,7 +63,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: npm run deploy:raw
+          command: npm run deploy
 
       - if: steps.cfg.outputs.ready == 'true'
         name: Smoke test the live Worker
