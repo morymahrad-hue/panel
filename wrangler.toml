@@ -1,0 +1,66 @@
+# =====================================================================
+#  CF VPN Panel — Cloudflare Worker configuration
+#
+#  Quick start:
+#     npm install
+#     npm run setup      # creates the D1 database and fills in its id
+#     npm run deploy
+#
+#  Or do it by hand:
+#     npx wrangler d1 create vpn_panel      -> copy database_id below
+#     npx wrangler secret put ADMIN_PASSWORD   (optional bootstrap password)
+#     npx wrangler deploy
+# =====================================================================
+
+name = "cf-vpn-panel"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+# The panel UI (HTML/CSS/JS) is served from ./public.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+# The Worker handles every request first (landing toggle, security headers,
+# /panel, /api, proxies) and falls back to the asset layer.
+run_worker_first = true
+# Serve files exactly as named (`/panel.html` stays `/panel.html`) — the Worker
+# maps the friendly routes itself, so no redirect loops.
+html_handling = "none"
+
+# ---------------------------------------------------------------------
+# Database — required. `npm run setup` creates it and writes the id here.
+# ---------------------------------------------------------------------
+[[d1_databases]]
+binding = "DB"
+database_name = "vpn_panel"
+database_id = "00000000-0000-0000-0000-000000000000" # run `npm run setup` to fill this in
+
+# ---------------------------------------------------------------------
+# Optional: Workers KV can be used for a small settings cache.
+# Not required — the panel keeps everything in D1.
+# ---------------------------------------------------------------------
+# [[kv_namespaces]]
+# binding = "KV"
+# id = "REPLACE_WITH_YOUR_KV_ID"
+
+# ---------------------------------------------------------------------
+# Daily housekeeping: deletes old logs and applies the monthly traffic reset
+# ---------------------------------------------------------------------
+[triggers]
+crons = ["17 3 * * *"]
+
+[observability]
+enabled = true
+
+[dev]
+port = 8787
+local_protocol = "http"
+
+# ---------------------------------------------------------------------
+# Variables (non-secret). Secrets belong in `wrangler secret put`:
+#   ADMIN_USERNAME / ADMIN_PASSWORD  — bootstrap the first admin account
+# ---------------------------------------------------------------------
+[vars]
+# ADMIN_USERNAME = "admin"
+# ADMIN_PASSWORD = "change-me-before-deploy"

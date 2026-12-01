@@ -1,0 +1,37 @@
+{
+  "name": "cf-vpn-panel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Serverless VPN panel on Cloudflare Workers — VLESS / Trojan / Shadowsocks over WebSocket with a full admin panel",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "dev:remote": "wrangler dev --remote",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create vpn_panel",
+    "db:init": "wrangler d1 execute vpn_panel --remote --file=./schema.sql",
+    "db:init:local": "wrangler d1 execute vpn_panel --local --file=./schema.sql",
+    "schema:preview": "wrangler d1 execute vpn_panel --local --command='SELECT 1'",
+    "tail": "wrangler tail",
+    "test": "node --test tests/unit.test.mjs",
+    "lint": "node --check src/index.js",
+    "test:e2e": "node tests/e2e.mjs",
+    "schema:build": "node scripts/gen-schema.mjs",
+    "setup": "node scripts/setup.mjs"
+  },
+  "keywords": [
+    "cloudflare",
+    "workers",
+    "vless",
+    "trojan",
+    "shadowsocks",
+    "vpn",
+    "panel",
+    "proxy"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
