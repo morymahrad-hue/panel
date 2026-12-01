@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
 import { hasEmbeddedAssets, serveEmbedded } from '../src/lib/static.js';
+import { crashPage } from '../src/ui/crash.js';
 import {
   sha224Hex,
   md5,
@@ -436,4 +437,28 @@ test('embedded asset fallback is inert in the normal build', () => {
   assert.equal(serveEmbedded('/panel.html'), null);
   assert.equal(serveEmbedded('/assets/app.js'), null);
   assert.equal(serveEmbedded('/'), null);
+});
+
+/* --------------------------------- crash --------------------------------- */
+
+test('crash page names the error and escapes html', () => {
+  const html = crashPage({
+    error: new Error('binding <DB> missing & gone'),
+    path: '/',
+    database: false,
+    assets: true,
+    verbose: true,
+  });
+  assert.match(html, /^<!doctype html>/i);
+  assert.match(html, /\/dir="rtl"|dir="rtl"/);
+  assert.match(html, /binding &lt;DB&gt; missing &amp; gone/); // escaped, not raw
+  assert.match(html, /DB/);
+  assert.match(html, /❌/, 'missing database is flagged');
+});
+
+test('crash page hides the stack once an admin exists', () => {
+  const withStack = crashPage({ error: new Error('x'), path: '/', database: true, assets: true, verbose: true });
+  const without = crashPage({ error: new Error('x'), path: '/', database: true, assets: true, verbose: false });
+  assert.ok(without.length < withStack.length);
+  assert.doesNotMatch(without, /مسیر خطا/);
 });
