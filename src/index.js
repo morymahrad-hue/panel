@@ -17,6 +17,7 @@ import { handleProxyRequest, parseProxyPath } from './proxy/index.js';
 import { apiQr } from './api/users.js';
 import { json } from './lib/utils.js';
 import { setupPage } from './ui/setup.js';
+import { serveEmbedded } from './lib/static.js';
 import { renderAccountPage } from './ui/account.js';
 
 const VERSION = '1.0.0';
@@ -35,6 +36,9 @@ const HTML_HEADERS = {
 
 async function serveAsset(env, request, { fallback = 'index.html' } = {}) {
   if (!env.ASSETS || typeof env.ASSETS.fetch !== 'function') {
+    // Single-file build (pasted from the dashboard): the UI is inside the Worker.
+    const embedded = serveEmbedded(new URL(request.url).pathname, { fallback });
+    if (embedded) return embedded;
     return new Response(setupPage({ reason: 'assets' }), { headers: HTML_HEADERS });
   }
   const response = await env.ASSETS.fetch(request);

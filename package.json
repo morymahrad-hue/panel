@@ -10,6 +10,7 @@
     "dev:remote": "wrangler dev --remote",
     "deploy": "node scripts/deploy.mjs",
     "deploy:raw": "wrangler deploy",
+    "build:standalone": "node scripts/build-standalone.mjs",
     "setup": "node scripts/setup.mjs",
     "db:create": "wrangler d1 create vpn_panel",
     "db:init": "wrangler d1 execute vpn_panel --remote --file=./schema.sql",
