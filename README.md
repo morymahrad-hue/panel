@@ -3,6 +3,8 @@
 > یک Worker، همه‌چیز: **پنل مدیریت کامل + سرور واقعی VLESS / Trojan / Shadowsocks روی WebSocket + لینک اشتراک خودکار**.
 > کافی است دیپلوی کنید؛ بقیه کارها (ساخت دیتابیس، جدول‌ها، حساب مدیر) خودکار انجام می‌شود.
 
+📘 **[راهنمای دیپلوی قدم‌به‌قدم (DEPLOY.md)](DEPLOY.md)** · 🚀 **[دکمه Deploy سریع](#راه-۱--دکمه-deploy-بدون-ترمینال)**
+
 <p align="center">
   <b>VLESS + WS + TLS</b> · <b>Trojan + WS + TLS</b> · <b>Shadowsocks AEAD روی WS</b> · <b>Clash / sing-box / v2rayN</b>
 </p>
@@ -101,59 +103,55 @@
 
 ## نصب سریع
 
-### پیش‌نیاز
-
-- حساب Cloudflare (پلن رایگان هم کافی است)
-- Node.js 18+ و npm
-- یک دامنه روی Cloudflare (اختیاری اما توصیه‌شده؛ `*.workers.dev` هم کار می‌کند)
-
-### روش ۱ — خط فرمان (توصیه‌شده، ۳ دستور)
-
-```bash
-git clone https://github.com/morymahrad-hue/panel.git cf-vpn-panel
-cd cf-vpn-panel
-npm install
-npx wrangler login        # یک بار، باز شدن مرورگر برای اجازه‌دهی
-
-npm run setup             # ساخت دیتابیس D1 و نوشتن database_id در wrangler.toml
-npm run deploy            # انتشار Worker
-```
-
-`npm run setup` این کارها را انجام می‌دهد:
-
-1. دیتابیس `vpn_panel` را می‌سازد (`wrangler d1 create`).
-2. شناسه آن را داخل `wrangler.toml` می‌نویسد.
-3. اگر `--password` بدهید، رمز مدیر را به‌عنوان Secret ذخیره می‌کند.
-
-```bash
-node scripts/setup.mjs --password "یک-رمز-قوی"
-```
-
-### روش ۲ — Deploy Button
-
-روی دکمه زیر بزنید و مراحل Cloudflare را تایید کنید:
+### راه ۱ — دکمه Deploy (بدون ترمینال)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/morymahrad-hue/panel)
 
-> بعد از دیپلوی، اگر دیتابیس به‌صورت خودکار ساخته نشد، طبق صفحه‌ای که Worker نشان می‌دهد یک D1 با نام
-> `vpn_panel` بسازید و Binding آن را با نام `DB` اضافه کنید (Settings → Bindings).
+بزنید → اجازه GitHub و Cloudflare را بدهید → **Create and deploy**.
+دیتابیس D1 به‌صورت خودکار ساخته و وصل می‌شود؛ جدول‌ها در اولین بازدید خودکار ساخته می‌شوند.
+بعد از پایان، `https://<worker>.workers.dev/panel` را باز کنید و حساب مدیر را بسازید.
 
-### روش ۳ — داشبورد Cloudflare (بدون نصب)
+### راه ۲ — ترمینال (۳ دستور)
+
+```bash
+git clone https://github.com/morymahrad-hue/panel.git cf-vpn-panel
+cd cf-vpn-panel && npm install
+npx wrangler login      # یک بار، باز شدن مرورگر
+npm run deploy          # ساخت خودکار D1 + انتشار
+```
+
+`npm run deploy` خودش دیتابیس `vpn_panel` را می‌سازد (با wrangler ۴ به بالا، از قابلیت
+provisioning داخلی استفاده می‌کند) و اگر نسخه wrangler قدیمی باشد، دیتابیس را می‌سازد،
+`database_id` را در `wrangler.toml` می‌نویسد و دوباره منتشر می‌کند.
+
+اگر می‌خواهید مدیر از قبل ساخته شود:
+
+```bash
+npx wrangler secret put ADMIN_PASSWORD   # نام کاربری: admin
+npm run deploy
+```
+
+### راه ۳ — انتشار خودکار با GitHub Actions
+
+با هر `push` روی `main` منتشر می‌شود. دو Secret در ریپازیتوری بسازید:
+`CLOUDFLARE_API_TOKEN` و `CLOUDFLARE_ACCOUNT_ID` (فایل `.github/workflows/deploy.yml` آماده است).
+
+### راه ۴ — داشبورد Cloudflare (بدون نصب)
 
 1. Workers & Pages → **Create** → **Worker** → نام دلخواه → Deploy.
 2. D1 → **Create database** با نام `vpn_panel`.
-3. در Worker → Settings → **Bindings** → Add → **D1 database**، variable name = `DB`، دیتابیس بالا.
-4. کد پروژه را با `npm run deploy` (یا اتصال به Git) منتشر کنید. صفحه‌ی راهنمای داخلی Worker
-   دقیقاً همین مراحل را نشان می‌دهد اگر چیزی جا افتاده باشد.
+3. در Worker → Settings → **Bindings** → Add → **D1 database**، variable name = `DB`.
+4. کد را با `npm run deploy` منتشر کنید.
 
-### بعد از دیپلوی
+> 📘 راهنمای کامل و تصویری قدم‌به‌قدم: **[DEPLOY.md](DEPLOY.md)**
 
-1. آدرس `https://<worker-name>.<subdomain>.workers.dev/panel` را باز کنید.
-2. **فرم راه‌اندازی اولیه** نمایش داده می‌شود → نام کاربری و رمز مدیر را بسازید.
-3. برو به **تنظیمات → اتصال و پروتکل‌ها** و «آدرس دامنه سرور» را روی دامنه واقعی خود بگذارید.
-4. **کاربران → + کاربر جدید** → روی 📋 بزنید و لینک VLESS را کپی/QR کنید → در کلاینت Import کنید.
+### بعد از دیپلوی (چک‌لیست)
 
----
+1. `https://<آدرس>/panel` → ساخت حساب مدیر (فرم راه‌اندازی اولیه؛ فقط یک بار).
+2. تنظیمات → «آدرس دامنه سرور» = دامنه واقعی Worker.
+3. کاربران → **+ کاربر جدید** → 📋 → کپی لینک `vless://` یا اسکن QR.
+4. Import در v2rayNG / Streisand / Hiddify / Clash → اتصال ✅
+5. سلامت سرویس: `/health` باید `{"ok":true,"database":true}` بدهد.
 
 ## تنظیمات اولیه و امنیت
 

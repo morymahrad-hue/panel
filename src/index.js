@@ -10,7 +10,7 @@
  */
 
 import { connect } from 'cloudflare:sockets';
-import { ensureSchema, getSettings, getUserBySubToken, hasDatabase, cleanup, monthlyReset } from './lib/store.js';
+import { countAdmins, ensureSchema, getSettings, getUserBySubToken, hasDatabase, cleanup, monthlyReset } from './lib/store.js';
 import { handleApi } from './api/index.js';
 import { handleSubscription } from './api/sub.js';
 import { handleProxyRequest, parseProxyPath } from './proxy/index.js';
@@ -130,6 +130,10 @@ export default {
 
     /* ------------------------ static / UI ------------------------ */
     if (path === '/' || path === '') {
+      // Landing page is enabled, but a brand new installation has no admin yet:
+      // send the first visitor straight to the setup wizard.
+      const fresh = await isFreshInstall(env);
+      if (fresh) return Response.redirect(`${url.origin}/panel`, 302);
       if (!Number(settings.landing_enabled)) {
         return Response.redirect(`${url.origin}/panel`, 302);
       }
@@ -170,6 +174,16 @@ export default {
     );
   },
 };
+
+let freshInstallCache = { value: false, at: 0 };
+
+/** True while the panel has no administrator at all (very first visit). */
+async function isFreshInstall(env) {
+  if (Date.now() - freshInstallCache.at < 30_000) return freshInstallCache.value;
+  const value = (await countAdmins(env).catch(() => 1)) === 0;
+  freshInstallCache = { value, at: Date.now() };
+  return value;
+}
 
 function notFoundPage() {
   return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
