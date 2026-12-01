@@ -34,7 +34,9 @@ html_handling = "none"
 [[d1_databases]]
 binding = "DB"
 database_name = "vpn_panel"
-database_id = "00000000-0000-0000-0000-000000000000" # run `npm run setup` to fill this in
+# database_id is intentionally omitted: `wrangler deploy` provisions the database automatically.
+# Set it manually only if you want to reuse an existing D1 database:
+# database_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 
 # ---------------------------------------------------------------------
 # Optional: Workers KV can be used for a small settings cache.

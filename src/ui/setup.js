@@ -41,10 +41,10 @@ function shell({ reason, message }) {
 <title>راه‌اندازی پنل</title><style>${STYLES}</style></head>
 <body><div class="wrap">
   <div class="logo">VPN</div>
-  <h1>${isDb ? 'اتصال دیتابیس لازم است' : 'پیکربندی ناقص است'}</h1>
+  <h1>${isDb ? 'فقط یک قدم مانده: اتصال دیتابیس' : 'پیکربندی ناقص است'}</h1>
   <p>${
     isDb
-      ? 'این Worker بدون دیتابیس D1 اجرا شده است. پنل برای ذخیره کاربران و تنظیمات به D1 نیاز دارد.'
+      ? 'Worker منتشر شده، اما دیتابیس D1 به آن وصل نیست. کاربران، حجم و تنظیمات داخل D1 ذخیره می‌شوند.'
       : 'یکی از منابع مورد نیاز Worker (دیتابیس یا فایل‌های استاتیک) در دسترس نیست.'
   }</p>
   <div class="badge">${isDb ? 'D1 binding missing' : escapeHtml(reason)}</div>
@@ -52,26 +52,37 @@ function shell({ reason, message }) {
 
   <div class="card">
     <h2>۱) ساخت دیتابیس</h2>
-    <p class="muted">در داشبورد Cloudflare → Workers &amp; Pages → D1 → Create database، یا با CLI:</p>
+    <p class="muted">داشبورد Cloudflare → <b>Workers &amp; Pages</b> → <b>D1 SQL Database</b> → <b>Create</b> →
+      نام: <code>vpn_panel</code> → Create. یا با CLI:</p>
     <pre>npx wrangler d1 create vpn_panel</pre>
   </div>
 
   <div class="card">
-    <h2>۲) اتصال دیتابیس به Worker</h2>
-    <p class="muted">در wrangler.toml مقدار <code>database_id</code> را با شناسه‌ای که گرفتید جایگزین کنید:</p>
+    <h2>۲) وصل کردن دیتابیس به Worker</h2>
+    <p class="muted">ساده‌ترین راه از داشبورد: Worker → <b>Settings</b> → <b>Bindings</b> → <b>Add</b> →
+      <b>D1 database</b> → نام متغیر را دقیقاً <code>DB</code> بگذارید و دیتابیس را انتخاب کنید → Save.</p>
+    <p class="muted">یا در فایل پیکربندی:</p>
     <pre>[[d1_databases]]
 binding = "DB"
 database_name = "vpn_panel"
 database_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"</pre>
-    <p class="muted">یا در داشبورد: Settings → Bindings → Add → D1 database → variable name = <code>DB</code></p>
   </div>
 
   <div class="card">
     <h2>۳) انتشار دوباره</h2>
-    <pre>npx wrangler deploy</pre>
+    <pre>npm run deploy</pre>
     <p class="muted">
-      جدول‌ها به‌صورت خودکار در اولین درخواست ساخته می‌شوند؛ نیازی به اجرای دستی migration نیست.
-      سپس <a href="/panel">/panel</a> را باز کنید و حساب مدیر را بسازید.
+      جدول‌ها خودکار ساخته می‌شوند (هیچ migration دستی لازم نیست). سپس
+      <a href="/panel">صفحه پنل</a> را باز کنید تا حساب مدیر ساخته شود.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>💡 نکته</h2>
+    <p class="muted">
+      اگر با <code>npm run deploy</code> یا دکمه Deploy منتشر کرده‌اید و نسخه wrangler شما ۴ به بالا باشد،
+      دیتابیس باید خودکار ساخته و وصل شود. اگر این صفحه را می‌بینید یعنی حساب Cloudflare اجازه ساخت
+      خودکار نداده است؛ مراحل بالا را یک‌بار دستی انجام دهید.
     </p>
   </div>
 </div></body></html>`;
