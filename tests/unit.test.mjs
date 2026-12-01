@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 
 import { hasEmbeddedAssets, serveEmbedded } from '../src/lib/static.js';
 import { crashPage } from '../src/ui/crash.js';
+import { formatJalali, toJalali } from '../src/lib/jalali.js';
 import {
   sha224Hex,
   md5,
@@ -461,4 +462,24 @@ test('crash page hides the stack once an admin exists', () => {
   const without = crashPage({ error: new Error('x'), path: '/', database: true, assets: true, verbose: false });
   assert.ok(without.length < withStack.length);
   assert.doesNotMatch(without, /مسیر خطا/);
+});
+
+/* -------------------------------- jalali --------------------------------- */
+
+test('jalali conversion matches known Nowruz dates', () => {
+  const iso = (y, m, d) => {
+    const r = toJalali(y, m, d);
+    return `${r.jy}-${String(r.jm).padStart(2, '0')}-${String(r.jd).padStart(2, '0')}`;
+  };
+  assert.equal(iso(2024, 3, 20), '1403-01-01'); // Nowruz 1403
+  assert.equal(iso(2025, 3, 20), '1403-12-30'); // 1403 is a leap year
+  assert.equal(iso(2025, 3, 21), '1404-01-01'); // Nowruz 1404
+  assert.equal(iso(2026, 3, 21), '1405-01-01'); // Nowruz 1405
+});
+
+test('jalali formatting is human readable and never throws', () => {
+  assert.equal(formatJalali(Date.UTC(2026, 11, 1) / 1000), '10 آذر 1405');
+  assert.equal(formatJalali(0), 'نامحدود');
+  assert.equal(formatJalali(undefined, '—'), '—');
+  assert.equal(formatJalali(Number.NaN, '—'), '—');
 });

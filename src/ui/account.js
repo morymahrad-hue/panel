@@ -9,14 +9,11 @@
 import { buildUserConfig, buildEndpoint } from '../lib/links.js';
 import { humanBytes, escapeHtml, nowSec } from '../lib/utils.js';
 import { userStatus } from '../lib/store.js';
+import { formatJalali } from '../lib/jalali.js';
 
 function jalali(unixSeconds) {
-  if (!unixSeconds) return 'نامحدود';
-  try {
-    return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium' }).format(new Date(unixSeconds * 1000));
-  } catch {
-    return new Date(unixSeconds * 1000).toISOString().slice(0, 10);
-  }
+  // Pure-JS Jalali conversion: no ICU data needed on Workers, never throws.
+  return formatJalali(unixSeconds, 'نامحدود');
 }
 
 export function renderAccountPage({ user, settings, url }) {

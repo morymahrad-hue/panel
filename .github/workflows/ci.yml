@@ -17,6 +17,8 @@ jobs:
       - run: npm ci
       - name: Unit tests
         run: npm test
+      - name: Whole-project verify
+        run: npm run verify
       - name: Bundle single-file build
         run: npm run build:standalone
       - name: Build (dry run)

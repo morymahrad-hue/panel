@@ -113,6 +113,8 @@
 
 ### راه ۱٫۵ — بدون گیت‌هاب: کپی/پیست (بدون ترمینال)
 
+> 🧪 قبل از هر چیز، سلامت کل کد: `npm run verify` (۴۴ تست + پارس همه‌ی فایل‌ها + سازگاری با Workers)
+
 اگر اتصال گیت‌هاب در Cloudflare منقضی شده (`Your GitHub authorization has expired`)،
 کل Worker در **یک فایل** آماده است: [`dist/worker.js`](https://raw.githubusercontent.com/morymahrad-hue/panel/main/dist/worker.js)
 
