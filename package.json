@@ -17,6 +17,7 @@
     "db:init:local": "wrangler d1 execute vpn_panel --local --file=./schema.sql",
     "schema:build": "node scripts/gen-schema.mjs",
     "test": "node --test tests/unit.test.mjs",
+    "verify": "node scripts/verify.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "lint": "node --check src/index.js",
     "tail": "wrangler tail"

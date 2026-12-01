@@ -92,31 +92,48 @@ enabled = true
 `;
   await writeFile(path.join(TMP, 'wrangler.toml'), toml, 'utf8');
 
-  console.log('▸ bundling with wrangler (esbuild)…');
-  try {
-    await run(
-      process.platform === 'win32' ? 'npx.cmd' : 'npx',
-      ['wrangler', 'deploy', '--dry-run', '--outdir', OUT, '--minify', '--config', path.join(TMP, 'wrangler.toml')],
-      { cwd: ROOT, maxBuffer: 32 * 1024 * 1024 },
-    );
-  } catch (err) {
-    const out = `${err.stdout || ''}${err.stderr || ''}`.trim();
-    console.error(out || err.message);
-    throw new Error('wrangler bundling failed — run `npm install` first');
-  }
-
-  const bundled = await readFile(path.join(OUT, 'index.js'), 'utf8');
-  await mkdir(DIST, { recursive: true });
-  const header = `/* CF VPN Panel — single-file build. Deploy: dashboard -> Worker -> Edit code -> paste -> Deploy. */
+  const header = `/* CF VPN Panel — single-file build.
+ * Deploy: Cloudflare dashboard -> Workers & Pages -> Create -> Worker
+ *         -> Edit code -> paste this whole file -> Deploy
+ *         -> Settings -> Bindings -> Add -> D1 database, variable name: DB
+ */
 `;
-  const target = path.join(DIST, 'worker.js');
-  await writeFile(target, header + bundled, 'utf8');
 
-  const info = await stat(target);
+  /** Bundle the temp tree once and return the JS. */
+  const bundle = async (minify) => {
+    const args = ['wrangler', 'deploy', '--dry-run', '--outdir', OUT, '--config', path.join(TMP, 'wrangler.toml')];
+    if (minify) args.push('--minify');
+    try {
+      await run(process.platform === 'win32' ? 'npx.cmd' : 'npx', args, { cwd: ROOT, maxBuffer: 32 * 1024 * 1024 });
+    } catch (err) {
+      const out = `${err.stdout || ''}${err.stderr || ''}`.trim();
+      console.error(out || err.message);
+      throw new Error('wrangler bundling failed — run `npm install` first');
+    }
+    return readFile(path.join(OUT, 'index.js'), 'utf8');
+  };
+
+  await mkdir(DIST, { recursive: true });
+
+  console.log('▸ bundling readable build…');
+  const readable = await bundle(false);
+  const readablePath = path.join(DIST, 'worker.js');
+  await writeFile(readablePath, header + readable, 'utf8');
+
+  console.log('▸ bundling minified build…');
+  const minified = await bundle(true);
+  const minifiedPath = path.join(DIST, 'worker.min.js');
+  await writeFile(minifiedPath, header + minified, 'utf8');
+
+  const readableSize = (await stat(readablePath)).size;
+  const minifiedSize = (await stat(minifiedPath)).size;
+
   console.log('');
-  console.log(`✅ dist/worker.js  —  ${human(info.size)} (${files.length} UI files inlined)`);
+  console.log(`✅ dist/worker.js      — ${human(readableSize)}  (readable, recommended)`);
+  console.log(`✅ dist/worker.min.js  — ${human(minifiedSize)}  (same code, smaller paste)`);
+  console.log(`   ${files.length} UI files inlined · build id ${buildId}`);
   console.log('   Workers free-plan limit is 3 MB (gzipped) — comfortably under it.');
-  console.log('   Next: dashboard -> Workers & Pages -> Create -> Worker -> paste this file -> Deploy,');
+  console.log('   Next: dashboard -> Workers & Pages -> Create -> Worker -> paste a file -> Deploy,');
   console.log('   then Settings -> Bindings -> add a D1 database with the variable name DB.');
 
   await rm(path.join(ROOT, '.build'), { recursive: true, force: true });

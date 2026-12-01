@@ -159,6 +159,45 @@ npm run deploy
 
 ---
 
+## اگر ادیتور یا گیت‌هاب «خطا» نشان می‌دهد
+
+اول یک نکته: کل کد به‌صورت خودکار چک می‌شود. روی کامپیوتر خودتان (اگر Node دارید):
+
+```bash
+npm run verify
+```
+
+خروجی سالم چنین است:
+
+```
+✅ syntax of every module (node --check) — 46 files
+✅ imports resolve (only cloudflare:sockets is external)
+✅ no Workers-incompatible APIs
+✅ no ICU-dependent formatting on the server
+✅ unit tests — 44 passed, 0 failed
+✅ shipped bundles parse — worker.js 360KB, probe.js 4KB, worker.min.js 274KB
+✅ 6/6 checks passed
+```
+
+### سه نوع «خطا» که واقعاً خطای کد نیست
+
+| چه می‌بینید | معنی | کار |
+|---|---|---|
+| **✗ قرمز روی GitHub Actions** با نام *Deploy to Cloudflare* | فقط چون سکرت `CLOUDFLARE_API_TOKEN` ست نشده. کد سالم است. | حالا به‌جای ✗، پیام زرد «Deploy skipped» با راهنما می‌دهد |
+| **خطای ادیتور داشبورد روی `export default`** | Worker شما از نوع *Service Worker* (قدیمی) است، نه *Module*. | یک Worker **تازه** بسازید (Create → Worker)؛ آن‌ها Module هستند |
+| **قرمز شدن بخشی از فایل بعد از پیست** | پیست ناقص/بریده شده (فایل بزرگ + کپی ناتمام) | فایل را دوباره از **Raw** کپی کنید و مطمئن شوید تا آخر اسکرول شده |
+
+### دو فایل آماده (هر کدام را خواستید)
+
+| فایل | حجم | مناسب برای |
+|---|---|---|
+| [`dist/worker.js`](https://github.com/morymahrad-hue/panel/blob/main/dist/worker.js) | ۳۶۰KB | **پیشنهادی** — خوانا و مرتب، ادیتور داشبورد راحت بازش می‌کند |
+| [`dist/worker.min.js`](https://github.com/morymahrad-hue/panel/blob/main/dist/worker.min.js) | ۲۷۴KB | همان کد در یک خط — برای اینترنت/پیست کندتر |
+
+هر دو از یک منبع ساخته می‌شوند: `npm run build:standalone`.
+
+---
+
 ## خطای `Error 1101 — Worker threw exception`
 
 این خطا یعنی کد در لحظه‌ی اجرا یک استثنا پرت کرده و Cloudflare به‌جای پیام واقعی، صفحه‌ی 1101 را نشان می‌دهد.

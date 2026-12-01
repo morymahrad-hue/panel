@@ -8,4 +8,5 @@ coverage/
 dist/*
 !dist/worker.js
 !dist/probe.js
+!dist/worker.min.js
 test-results/
